@@ -1,11 +1,11 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { ChatService } from './ChatService';
-import { ChatRagService } from './ChatRagService';
+import { ChatbotService } from './ChatbotService';
 import { getIo } from '../../../socket';
 
 const router = Router();
 const chatService = new ChatService();
-const chatRagService = new ChatRagService();
+const chatbotService = new ChatbotService();
 
 router.get('/chat/conversations', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -74,25 +74,19 @@ router.post('/chat/messages', async (req: Request, res: Response, next: NextFunc
   }
 });
 
-router.post('/chat/rag', async (req: Request, res: Response, next: NextFunction) => {
+router.post('/chat/bot', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { question, limit, productLimit, includeProducts } = req.body as {
+    const { question } = req.body as {
       question?: string;
-      limit?: number;
-      productLimit?: number;
-      includeProducts?: boolean;
     };
 
-    const answer = await chatRagService.askQuestion({
+    const answer = await chatbotService.askQuestion({
       question: question ?? '',
-      limit,
-      productLimit,
-      includeProducts,
     });
 
     res.status(200).json({
       success: true,
-      message: 'RAG response generated successfully',
+      message: 'Chatbot response generated successfully',
       data: answer,
     });
   } catch (error) {
