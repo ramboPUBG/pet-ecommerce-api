@@ -34,4 +34,35 @@ router.post('/favorites', async (req: Request, res: Response, next: NextFunction
   }
 });
 
+router.delete('/favorites', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const payload = req.body as AddFavoritePayload;
+    const favorites = await favoriteService.removeFavorite(payload);
+
+    res.status(200).json({
+      success: true,
+      message: 'Product removed from favorite list successfully',
+      data: favorites,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.delete('/favorites/:customerId/:productId', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const customerId = req.params.customerId as string;
+    const productId = req.params.productId as string;
+    const favorites = await favoriteService.removeFavorite({ customerId, productId });
+
+    res.status(200).json({
+      success: true,
+      message: 'Product removed from favorite list successfully',
+      data: favorites,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 export default router;

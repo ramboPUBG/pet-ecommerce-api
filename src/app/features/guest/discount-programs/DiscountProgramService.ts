@@ -1,7 +1,6 @@
 import { AppDataSource } from '@/app/database';
 import { DiscountProgram, DiscountProgramDiscountType } from '@/app/entities/DiscountProgram';
 import { Product } from '@/app/entities/Product';
-import { NotFoundError } from '@/app/exceptions/AppError';
 
 export interface GuestDiscountProgramResponse {
   id: string;
@@ -18,6 +17,7 @@ export interface GuestDiscountProgramResponse {
 export interface GuestProgramProductResponse {
   id: string;
   name: string;
+  slug: string;
   price: number;
   originalPrice: number;
   discount: number;
@@ -48,8 +48,12 @@ export class GuestDiscountProgramService {
   async getActiveProgramWithProducts(
     pageInput?: number,
     limitInput?: number,
-  ): Promise<GuestDiscountProgramWithProductsResponse> {
+  ): Promise<GuestDiscountProgramWithProductsResponse | null> {
     const program = await this.getLatestActiveProgramEntity();
+    if (!program) {
+      return null;
+    }
+
     const products = await this.buildProgramProducts(program, pageInput, limitInput);
 
     return {
@@ -58,7 +62,7 @@ export class GuestDiscountProgramService {
     };
   }
 
-  private async getLatestActiveProgramEntity(): Promise<DiscountProgram> {
+  private async getLatestActiveProgramEntity(): Promise<DiscountProgram | null> {
     const now = new Date();
     const programs = await this.programRepo.find({ where: { isActive: true } });
 
@@ -86,7 +90,7 @@ export class GuestDiscountProgramService {
     });
 
     if (activePrograms.length === 0) {
-      throw new NotFoundError('Discount program not found');
+      return null;
     }
 
     const sortedPrograms = activePrograms.sort((a, b) => this.getSortTimestamp(b) - this.getSortTimestamp(a));
@@ -111,6 +115,7 @@ export class GuestDiscountProgramService {
     return {
       id: product._id.toHexString(),
       name: product.name,
+      slug: product.slug,
       price: product.price,
       originalPrice: product.originalPrice,
       discount: product.discount,

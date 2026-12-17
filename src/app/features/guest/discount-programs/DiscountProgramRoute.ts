@@ -23,7 +23,9 @@ router.get('/discount-programs/with-products', async (req: Request, res: Respons
 
     res.status(200).json({
       success: true,
-      message: 'Discount program with products fetched successfully',
+      message: result
+        ? 'Discount program with products fetched successfully'
+        : 'No active discount program',
       data: result,
     });
   } catch (error) {

@@ -51,6 +51,39 @@ export class FavoriteService {
     return this.toFavoriteListResponse(favorite);
   }
 
+  async removeFavorite(payload: AddFavoritePayload): Promise<FavoriteListResponse> {
+    const customerId = this.normalizeCustomerId(payload.customerId);
+    const productId = this.normalizeProductId(payload.productId);
+    const productObjectId = new ObjectId(productId);
+
+    await this.ensureCustomerExists(customerId);
+
+    const favorite = await this.favoriteRepo.findOne({
+      where: {
+        customerId,
+      },
+    });
+
+    if (!favorite) {
+      return {
+        customerId,
+        items: [],
+        totalItems: 0,
+      };
+    }
+
+    const legacyProductIds = (favorite as Favorite & { productIds?: unknown }).productIds;
+    const existingProductIds = this.normalizeObjectIdArray(favorite.products ?? legacyProductIds);
+    const remainingProductIds = existingProductIds.filter((id) => !id.equals(productObjectId));
+
+    if (remainingProductIds.length !== existingProductIds.length) {
+      favorite.products = remainingProductIds;
+      await this.favoriteRepo.save(favorite);
+    }
+
+    return this.toFavoriteListResponse(favorite);
+  }
+
   async getFavoritesByCustomerId(customerId: string): Promise<FavoriteListResponse> {
     const normalizedCustomerId = this.normalizeCustomerId(customerId);
     await this.ensureCustomerExists(normalizedCustomerId);

@@ -1,5 +1,14 @@
 const DEFAULT_MODEL = process.env.GEMINI_CHAT_MODEL || 'gemini-2.5-flash';
+const FALLBACK_MODELS = (
+  process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.1-flash-lite,gemini-3.5-flash-lite,gemini-3.5-flash'
+)
+  .split(',')
+  .map((item) => item.trim())
+  .filter(Boolean);
 const GOOGLE_AI_STUDIO_API_KEY = process.env.GEMINI_API_KEY || process.env.GOOGLE_AI_STUDIO_API_KEY;
+
+const RETRYABLE_STATUS_CODES = new Set([404, 429, 500, 502, 503, 504]);
+const MODEL_REQUEST_TIMEOUT_MS = 15000;
 
 type GeminiChatResponse = {
   candidates?: Array<{
@@ -19,6 +28,42 @@ const getGoogleAiStudioApiKey = (): string => {
   return GOOGLE_AI_STUDIO_API_KEY;
 };
 
+const buildModelCandidates = (primaryModel: string): string[] => {
+  const candidates = [primaryModel, ...FALLBACK_MODELS].map((item) => item.trim()).filter(Boolean);
+  return [...new Set(candidates)];
+};
+
+const requestGeminiModel = async (
+  apiKey: string,
+  model: string,
+  prompt: string,
+  temperature: number,
+  maxOutputTokens: number,
+): Promise<Response> => {
+  return fetch(
+    `https://generativelanguage.googleapis.com/v1/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      signal: AbortSignal.timeout(MODEL_REQUEST_TIMEOUT_MS),
+      body: JSON.stringify({
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: prompt }],
+          },
+        ],
+        generationConfig: {
+          temperature,
+          maxOutputTokens,
+        },
+      }),
+    },
+  );
+};
+
 export const generateGeminiResponse = async (
   prompt: string,
   model = DEFAULT_MODEL,
@@ -31,35 +76,43 @@ export const generateGeminiResponse = async (
   }
 
   const apiKey = getGoogleAiStudioApiKey();
-  const response = await fetch(
-    `https://generativelanguage.googleapis.com/v1/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: normalizedPrompt }],
-          },
-        ],
-        generationConfig: {
-          temperature,
-          maxOutputTokens,
-        },
-      }),
-    },
-  );
+  const candidates = buildModelCandidates(model);
+  let lastErrorMessage = 'Google AI Studio chat request failed';
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Google AI Studio chat request failed: ${response.status} ${response.statusText} - ${errorText}`);
+  for (let index = 0; index < candidates.length; index++) {
+    const candidateModel = candidates[index];
+    const hasNextFallback = index < candidates.length - 1;
+
+    try {
+      const response = await requestGeminiModel(
+        apiKey,
+        candidateModel,
+        normalizedPrompt,
+        temperature,
+        maxOutputTokens,
+      );
+
+      if (response.ok) {
+        const data = (await response.json()) as GeminiChatResponse;
+        const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
+        return text.trim();
+      }
+
+      const errorText = await response.text();
+      lastErrorMessage = `Google AI Studio chat request failed (${candidateModel}): ${response.status} ${response.statusText} - ${errorText}`;
+
+      if (!hasNextFallback || !RETRYABLE_STATUS_CODES.has(response.status)) {
+        break;
+      }
+    } catch (error) {
+      lastErrorMessage = `Google AI Studio chat request error (${candidateModel}): ${
+        error instanceof Error ? error.message : String(error)
+      }`;
+      if (!hasNextFallback) {
+        break;
+      }
+    }
   }
 
-  const data = (await response.json()) as GeminiChatResponse;
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? '';
-
-  return text.trim();
+  throw new Error(lastErrorMessage);
 };
